@@ -9,6 +9,7 @@ export interface VocabWord {
   ru: string;
   example: string | null;
   source: string;
+  isCustom?: boolean;
 }
 
 export type Rating = 'again' | 'hard' | 'good' | 'easy';

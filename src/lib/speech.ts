@@ -21,6 +21,27 @@ export function normalizeGreek(text: string, ignoreAccents = false): string {
   return s;
 }
 
+export function normalizeRussian(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[.,!?;«»"'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchesRussianTranslation(input: string, expectedRu: string): boolean {
+  const userNorm = normalizeRussian(input);
+  if (!userNorm || userNorm.length < 2) return false;
+  const variants = expectedRu
+    .split(/[;,]/)
+    .map((v) => normalizeRussian(v))
+    .filter(Boolean);
+  return variants.some((v) => v === userNorm || (userNorm.length >= 3 && v.includes(userNorm)));
+}
+
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
@@ -71,16 +92,28 @@ export function isSpeechRecognitionSupported(): boolean {
   return getRecognitionCtor() !== null;
 }
 
-export function listenGreek(
+export async function listenGreek(
   onResult: (transcript: string) => void,
-  onError: (msg: string) => void,
+  onError: (msg: string, isPermission?: boolean) => void,
   onEnd: () => void
-): (() => void) | null {
+): Promise<(() => void) | null> {
   const Ctor = getRecognitionCtor();
   if (!Ctor) {
-    onError('Распознавание речи не поддерживается в этом браузере');
+    onError('Распознавание речи не поддерживается в этом браузере', true);
     onEnd();
     return null;
+  }
+
+  // Explicitly request mic permission first so WebViews prompt the user
+  if (navigator.mediaDevices?.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+    } catch {
+      onError('Telegram/браузер заблокировал доступ к микрофону', true);
+      onEnd();
+      return null;
+    }
   }
 
   const rec = new Ctor();
@@ -93,12 +126,14 @@ export function listenGreek(
     onResult(first);
   };
   rec.onerror = (e) => {
+    const isPerm = e.error === 'not-allowed' || e.error === 'service-not-allowed';
     const map: Record<string, string> = {
-      'not-allowed': 'Нет доступа к микрофону',
+      'not-allowed': 'Нет доступа к микрофону (ограничение WebView)',
+      'service-not-allowed': 'Распознавание речи отключено в этом WebView',
       'no-speech': 'Речь не распознана, попробуйте ещё раз',
       network: 'Ошибка сети при распознавании речи',
     };
-    onError(map[e.error] || `Ошибка микрофона: ${e.error}`);
+    onError(map[e.error] || `Ошибка микрофона: ${e.error}`, isPerm);
   };
   rec.onend = () => {
     onEnd();
@@ -114,7 +149,7 @@ export function listenGreek(
       }
     };
   } catch {
-    onError('Не удалось запустить микрофон');
+    onError('Не удалось запустить микрофон', true);
     onEnd();
     return null;
   }

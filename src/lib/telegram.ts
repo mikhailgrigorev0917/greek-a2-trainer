@@ -6,6 +6,7 @@ interface TgCloudStorage {
 interface TgWebApp {
   ready: () => void;
   expand: () => void;
+  openLink?: (url: string) => void;
   colorScheme?: 'light' | 'dark';
   themeParams?: Record<string, string>;
   HapticFeedback?: {
@@ -95,5 +96,15 @@ export function saveStorage(key: string, value: string): void {
     cs.setItem(key, value);
   } catch {
     // Ignore cloud storage quota/context errors
+  }
+}
+
+export function openInExternalBrowser(): void {
+  const url = window.location.href;
+  const tg = getTg();
+  if (tg?.openLink) {
+    tg.openLink(url);
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 }

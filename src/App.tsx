@@ -11,8 +11,9 @@ import { StatsView } from './components/StatsView';
 
 const PROGRESS_KEY = 'greek_a2_progress_v1';
 const STATS_KEY = 'greek_a2_stats_v1';
+const CUSTOM_WORDS_KEY = 'greek_a2_custom_v1';
 
-const words = rawVocab as VocabWord[];
+const baseWords = rawVocab as VocabWord[];
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -29,12 +30,19 @@ export function App() {
   const [tab, setTab] = useState<AppTab>('learn');
   const [progress, setProgress] = useState<Record<number, CardProgress>>({});
   const [stats, setStats] = useState<UserStats>(DEFAULT_STATS);
+  const [customWords, setCustomWords] = useState<VocabWord[]>([]);
   const [sessionSeed, setSessionSeed] = useState(0);
   const [loaded, setLoaded] = useState(false);
 
+  const words = useMemo(() => [...customWords, ...baseWords], [customWords]);
+
   useEffect(() => {
     initTelegram();
-    Promise.all([loadStorage(PROGRESS_KEY), loadStorage(STATS_KEY)]).then(([pRaw, sRaw]) => {
+    Promise.all([
+      loadStorage(PROGRESS_KEY),
+      loadStorage(STATS_KEY),
+      loadStorage(CUSTOM_WORDS_KEY),
+    ]).then(([pRaw, sRaw, cRaw]) => {
       if (pRaw) {
         try {
           setProgress(JSON.parse(pRaw));
@@ -49,6 +57,13 @@ export function App() {
             parsed.todayCount = 0;
           }
           setStats(parsed);
+        } catch {
+          // ignore
+        }
+      }
+      if (cRaw) {
+        try {
+          setCustomWords(JSON.parse(cRaw));
         } catch {
           // ignore
         }
@@ -108,6 +123,21 @@ export function App() {
     setSessionSeed((s) => s + 1);
   };
 
+  const handleAddCustomWord = (word: Omit<VocabWord, 'id'>) => {
+    const newWord: VocabWord = { ...word, id: Date.now(), isCustom: true };
+    const next = [newWord, ...customWords];
+    setCustomWords(next);
+    saveStorage(CUSTOM_WORDS_KEY, JSON.stringify(next));
+    setSessionSeed((s) => s + 1);
+  };
+
+  const handleDeleteCustomWord = (id: number) => {
+    const next = customWords.filter((w) => w.id !== id);
+    setCustomWords(next);
+    saveStorage(CUSTOM_WORDS_KEY, JSON.stringify(next));
+    handleResetWord(id);
+  };
+
   return (
     <div className="app-shell">
       <header className="top-header">
@@ -144,6 +174,8 @@ export function App() {
             words={words}
             progress={progress}
             onResetWord={handleResetWord}
+            onAddCustomWord={handleAddCustomWord}
+            onDeleteCustomWord={handleDeleteCustomWord}
           />
         ) : (
           <StatsView

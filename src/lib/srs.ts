@@ -134,6 +134,12 @@ export function buildStudyQueue(
   // Sort due cards: oldest due first
   due.sort((a, b) => (progress[a.id]?.dueAt ?? 0) - (progress[b.id]?.dueAt ?? 0));
 
+  // Shuffle fresh words so they don't appear in alphabetical order
+  for (let i = fresh.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
+  }
+
   const queue = [...due.slice(0, sessionSize)];
   if (queue.length < sessionSize) {
     queue.push(...fresh.slice(0, sessionSize - queue.length));

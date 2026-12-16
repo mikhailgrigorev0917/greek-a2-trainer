@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Volume2, Mic, MicOff, RotateCcw, Sparkles } from 'lucide-react';
+import { Volume2, Mic, MicOff, RotateCcw, Sparkles, ExternalLink } from 'lucide-react';
 import { CardProgress, Rating, VocabWord } from '../types';
 import { previewIntervals } from '../lib/srs';
 import {
@@ -8,7 +8,7 @@ import {
   normalizeGreek,
   speakGreek,
 } from '../lib/speech';
-import { haptic } from '../lib/telegram';
+import { haptic, openInExternalBrowser } from '../lib/telegram';
 
 interface Props {
   queue: VocabWord[];
@@ -37,7 +37,7 @@ export function FlashcardTrainer({ queue, progress, onRate, onRestartSession }: 
   const [flipped, setFlipped] = useState(false);
   const [listening, setListening] = useState(false);
   const [speechResult, setSpeechResult] = useState<{ text: string; ok: boolean } | null>(null);
-  const [speechError, setSpeechError] = useState<string | null>(null);
+  const [speechError, setSpeechError] = useState<{ msg: string; isPerm?: boolean } | null>(null);
   const [stopListenFn, setStopListenFn] = useState<(() => void) | null>(null);
 
   const current = queue[index];
@@ -79,7 +79,7 @@ export function FlashcardTrainer({ queue, progress, onRate, onRestartSession }: 
     speakGreek(text, rate);
   };
 
-  const handleMic = (e: React.MouseEvent) => {
+  const handleMic = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (listening && stopListenFn) {
       stopListenFn();
@@ -91,7 +91,7 @@ export function FlashcardTrainer({ queue, progress, onRate, onRestartSession }: 
     setListening(true);
     haptic('medium');
 
-    const stop = listenGreek(
+    const stop = await listenGreek(
       (transcript) => {
         const expected = normalizeGreek(current.clean, true);
         const fullExpected = normalizeGreek(current.greek.split('(')[0], true);
@@ -104,8 +104,8 @@ export function FlashcardTrainer({ queue, progress, onRate, onRestartSession }: 
         setSpeechResult({ text: transcript, ok });
         haptic(ok ? 'success' : 'error');
       },
-      (err) => {
-        setSpeechError(err);
+      (msg, isPerm) => {
+        setSpeechError({ msg, isPerm });
         haptic('error');
       },
       () => {
@@ -198,7 +198,21 @@ export function FlashcardTrainer({ queue, progress, onRate, onRestartSession }: 
               )}
               {speechError && (
                 <div className="feedback-banner feedback-err" style={{ marginTop: 12, marginBottom: 0 }}>
-                  {speechError}
+                  <div>{speechError.msg}</div>
+                  {speechError.isPerm && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ marginTop: 8, fontSize: 12 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openInExternalBrowser();
+                      }}
+                    >
+                      <ExternalLink size={14} />
+                      Открыть в браузере
+                    </button>
+                  )}
                 </div>
               )}
             </div>
