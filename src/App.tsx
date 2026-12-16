@@ -1,0 +1,192 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Layers, Keyboard, BookMarked, BarChart3, Flame } from 'lucide-react';
+import rawVocab from './data/vocab.json';
+import { AppTab, CardProgress, Rating, UserStats, VocabWord } from './types';
+import { buildStudyQueue, isDue, reviewCard } from './lib/srs';
+import { initTelegram, loadStorage, saveStorage } from './lib/telegram';
+import { FlashcardTrainer } from './components/FlashcardTrainer';
+import { SpellingTrainer } from './components/SpellingTrainer';
+import { DictionaryView } from './components/DictionaryView';
+import { StatsView } from './components/StatsView';
+
+const PROGRESS_KEY = 'greek_a2_progress_v1';
+const STATS_KEY = 'greek_a2_stats_v1';
+
+const words = rawVocab as VocabWord[];
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const DEFAULT_STATS: UserStats = {
+  streakDays: 0,
+  lastStudyDate: '',
+  todayCount: 0,
+  totalReviews: 0,
+};
+
+export function App() {
+  const [tab, setTab] = useState<AppTab>('learn');
+  const [progress, setProgress] = useState<Record<number, CardProgress>>({});
+  const [stats, setStats] = useState<UserStats>(DEFAULT_STATS);
+  const [sessionSeed, setSessionSeed] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    initTelegram();
+    Promise.all([loadStorage(PROGRESS_KEY), loadStorage(STATS_KEY)]).then(([pRaw, sRaw]) => {
+      if (pRaw) {
+        try {
+          setProgress(JSON.parse(pRaw));
+        } catch {
+          // ignore
+        }
+      }
+      if (sRaw) {
+        try {
+          const parsed = JSON.parse(sRaw) as UserStats;
+          if (parsed.lastStudyDate !== todayIso()) {
+            parsed.todayCount = 0;
+          }
+          setStats(parsed);
+        } catch {
+          // ignore
+        }
+      }
+      setLoaded(true);
+    });
+  }, []);
+
+  const studyQueue = useMemo(() => {
+    if (!loaded) return [];
+    return buildStudyQueue(words, progress, 20);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, sessionSeed]);
+
+  const dueCount = useMemo(() => {
+    const now = Date.now();
+    return words.filter((w) => isDue(progress[w.id], now)).length;
+  }, [progress]);
+
+  const handleRate = (word: VocabWord, rating: Rating) => {
+    const updatedCard = reviewCard(word.id, progress[word.id], rating);
+    const nextProgress = { ...progress, [word.id]: updatedCard };
+    setProgress(nextProgress);
+    saveStorage(PROGRESS_KEY, JSON.stringify(nextProgress));
+
+    const today = todayIso();
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const nextStreak =
+      stats.lastStudyDate === today
+        ? stats.streakDays || 1
+        : stats.lastStudyDate === yesterday
+        ? stats.streakDays + 1
+        : 1;
+
+    const nextStats: UserStats = {
+      streakDays: nextStreak,
+      lastStudyDate: today,
+      todayCount: (stats.lastStudyDate === today ? stats.todayCount : 0) + 1,
+      totalReviews: stats.totalReviews + 1,
+    };
+    setStats(nextStats);
+    saveStorage(STATS_KEY, JSON.stringify(nextStats));
+  };
+
+  const handleResetWord = (id: number) => {
+    const next = { ...progress };
+    delete next[id];
+    setProgress(next);
+    saveStorage(PROGRESS_KEY, JSON.stringify(next));
+  };
+
+  const handleResetAll = () => {
+    setProgress({});
+    setStats(DEFAULT_STATS);
+    saveStorage(PROGRESS_KEY, JSON.stringify({}));
+    saveStorage(STATS_KEY, JSON.stringify(DEFAULT_STATS));
+    setSessionSeed((s) => s + 1);
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="top-header">
+        <div className="brand">
+          <div className="brand-flag">ΕΛ</div>
+          <div>
+            <div className="brand-title">Ελληνικά A2</div>
+            <div className="brand-sub">{words.length} слов экзамена</div>
+          </div>
+        </div>
+        <div className="pill-stat">
+          <Flame size={14} style={{ color: 'var(--amber)' }} />
+          <span>{stats.todayCount} сегодня</span>
+          {dueCount > 0 && <span style={{ color: 'var(--accent)' }}>· {dueCount} повтор</span>}
+        </div>
+      </header>
+
+      <main className="main-content">
+        {!loaded ? null : tab === 'learn' ? (
+          <FlashcardTrainer
+            queue={studyQueue}
+            progress={progress}
+            onRate={handleRate}
+            onRestartSession={() => setSessionSeed((s) => s + 1)}
+          />
+        ) : tab === 'spelling' ? (
+          <SpellingTrainer
+            queue={studyQueue}
+            onRate={handleRate}
+            onRestartSession={() => setSessionSeed((s) => s + 1)}
+          />
+        ) : tab === 'dict' ? (
+          <DictionaryView
+            words={words}
+            progress={progress}
+            onResetWord={handleResetWord}
+          />
+        ) : (
+          <StatsView
+            words={words}
+            progress={progress}
+            stats={stats}
+            onResetAll={handleResetAll}
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav">
+        <button
+          className={`nav-btn ${tab === 'learn' ? 'active' : ''}`}
+          onClick={() => setTab('learn')}
+        >
+          <Layers size={20} />
+          Карточки
+        </button>
+        <button
+          className={`nav-btn ${tab === 'spelling' ? 'active' : ''}`}
+          onClick={() => setTab('spelling')}
+        >
+          <Keyboard size={20} />
+          Спеллинг
+        </button>
+        <button
+          className={`nav-btn ${tab === 'dict' ? 'active' : ''}`}
+          onClick={() => setTab('dict')}
+        >
+          <BookMarked size={20} />
+          Словарь
+        </button>
+        <button
+          className={`nav-btn ${tab === 'stats' ? 'active' : ''}`}
+          onClick={() => setTab('stats')}
+        >
+          <BarChart3 size={20} />
+          Прогресс
+        </button>
+      </nav>
+    </div>
+  );
+}
+
+export default App;
