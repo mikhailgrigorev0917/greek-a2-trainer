@@ -250,6 +250,11 @@ export function FlashcardTrainer({ queue, progress, onRate, onRestartSession }: 
                     </button>
                   </div>
                   <div>{current.example}</div>
+                  {current.exampleRu && (
+                    <div style={{ marginTop: 6, color: 'var(--hint)', fontSize: 13 }}>
+                      {current.exampleRu}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

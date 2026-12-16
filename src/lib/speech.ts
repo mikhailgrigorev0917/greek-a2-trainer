@@ -42,11 +42,13 @@ export function matchesRussianTranslation(input: string, expectedRu: string): bo
   return variants.some((v) => v === userNorm || (userNorm.length >= 3 && v.includes(userNorm)));
 }
 
+let activeAudio: HTMLAudioElement | null = null;
+
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
-export function speakGreek(text: string, rate = 0.95): Promise<void> {
+function speakWithSynthesis(text: string, rate = 0.95): Promise<void> {
   return new Promise((resolve) => {
     if (!isSpeechSynthesisSupported()) {
       resolve();
@@ -66,6 +68,50 @@ export function speakGreek(text: string, rate = 0.95): Promise<void> {
     } catch {
       resolve();
     }
+  });
+}
+
+export function speakGreek(text: string, rate = 0.95): Promise<void> {
+  const cleanText = text.trim();
+  if (!cleanText) return Promise.resolve();
+
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeAudio = null;
+  }
+
+  return new Promise((resolve) => {
+    const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=el&q=${encodeURIComponent(cleanText.slice(0, 200))}`;
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.src = ttsUrl;
+    audio.playbackRate = rate;
+    activeAudio = audio;
+
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    audio.onended = finish;
+    audio.onerror = () => {
+      if (settled) return;
+      settled = true;
+      speakWithSynthesis(cleanText, rate).then(resolve);
+    };
+
+    audio.play().catch(() => {
+      if (settled) return;
+      settled = true;
+      speakWithSynthesis(cleanText, rate).then(resolve);
+    });
   });
 }
 

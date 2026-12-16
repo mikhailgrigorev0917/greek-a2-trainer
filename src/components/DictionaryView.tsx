@@ -232,8 +232,15 @@ export function DictionaryView({
                 <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
                   {w.example && (
                     <div style={{ fontSize: 13, marginBottom: 8, lineHeight: 1.4 }}>
-                      <span style={{ color: 'var(--hint)', fontSize: 11 }}>{w.source}: </span>
-                      {w.example}
+                      <div>
+                        <span style={{ color: 'var(--hint)', fontSize: 11 }}>{w.source}: </span>
+                        {w.example}
+                      </div>
+                      {w.exampleRu && (
+                        <div style={{ color: 'var(--hint)', fontSize: 12, marginTop: 3 }}>
+                          {w.exampleRu}
+                        </div>
+                      )}
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--hint)', gap: 8 }}>

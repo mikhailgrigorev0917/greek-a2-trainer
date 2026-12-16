@@ -8,6 +8,7 @@ export interface VocabWord {
   pos: PartOfSpeech;
   ru: string;
   example: string | null;
+  exampleRu?: string | null;
   source: string;
   isCustom?: boolean;
 }
