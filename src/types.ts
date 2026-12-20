@@ -32,4 +32,38 @@ export interface UserStats {
   totalReviews: number;
 }
 
-export type AppTab = 'learn' | 'spelling' | 'dict' | 'stats';
+export type AppTab = 'learn' | 'spelling' | 'crossword' | 'dict' | 'stats';
+
+export type CrosswordDifficulty = 'easy' | 'medium' | 'hard';
+export type CrosswordDirection = 'across' | 'down';
+
+export interface CrosswordEntry {
+  number: number;
+  direction: CrosswordDirection;
+  row: number;
+  col: number;
+  answer: string;
+  greek: string;
+  article: string | null;
+  pos: PartOfSpeech;
+  clue: string;
+  level: 'A0' | 'A2';
+  vocabId: number | null;
+}
+
+export interface CrosswordPuzzle {
+  id: string;
+  title: string;
+  subtitle: string;
+  difficulty: CrosswordDifficulty;
+  rows: number;
+  cols: number;
+  entries: CrosswordEntry[];
+}
+
+export interface CrosswordProgress {
+  cells: Record<string, string>;
+  revealed?: Record<string, boolean>;
+  completed: boolean;
+  completedAt?: number;
+}

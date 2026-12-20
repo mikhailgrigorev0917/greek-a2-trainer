@@ -1,3 +1,7 @@
+import rawAudioManifest from '../data/audioManifest.json';
+
+const audioManifest = rawAudioManifest as Record<string, string>;
+
 const ACCENT_MAP: Record<string, string> = {
   'ά': 'α', 'έ': 'ε', 'ή': 'η', 'ί': 'ι', 'ό': 'ο', 'ύ': 'υ', 'ώ': 'ω',
   'ϊ': 'ι', 'ϋ': 'υ', 'ΐ': 'ι', 'ΰ': 'υ',
@@ -71,6 +75,17 @@ function speakWithSynthesis(text: string, rate = 0.95): Promise<void> {
   });
 }
 
+function lookupStaticAudio(text: string): string | null {
+  const normalized = text.trim().replace(/\s+/g, ' ');
+  const file = audioManifest[normalized];
+  if (file) return `./audio/${file}`;
+  const beforeParen = normalized.split('(')[0].trim();
+  if (beforeParen && audioManifest[beforeParen]) {
+    return `./audio/${audioManifest[beforeParen]}`;
+  }
+  return null;
+}
+
 export function speakGreek(text: string, rate = 0.95): Promise<void> {
   const cleanText = text.trim();
   if (!cleanText) return Promise.resolve();
@@ -85,34 +100,43 @@ export function speakGreek(text: string, rate = 0.95): Promise<void> {
     activeAudio = null;
   }
 
-  return new Promise((resolve) => {
-    const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=el&q=${encodeURIComponent(cleanText.slice(0, 200))}`;
-    const audio = new Audio();
-    audio.preload = 'auto';
-    audio.src = ttsUrl;
-    audio.playbackRate = rate;
-    activeAudio = audio;
+  const staticUrl = lookupStaticAudio(cleanText);
+  const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=el&q=${encodeURIComponent(cleanText.slice(0, 200))}`;
 
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
+  const playUrl = (url: string, fallbackUrl: string | null): Promise<void> =>
+    new Promise((resolve) => {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.src = url;
+      audio.playbackRate = rate;
+      activeAudio = audio;
 
-    audio.onended = finish;
-    audio.onerror = () => {
-      if (settled) return;
-      settled = true;
-      speakWithSynthesis(cleanText, rate).then(resolve);
-    };
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
 
-    audio.play().catch(() => {
-      if (settled) return;
-      settled = true;
-      speakWithSynthesis(cleanText, rate).then(resolve);
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        if (fallbackUrl) {
+          playUrl(fallbackUrl, null).then(resolve);
+        } else {
+          speakWithSynthesis(cleanText, rate).then(resolve);
+        }
+      };
+
+      audio.onended = finish;
+      audio.onerror = fail;
+      audio.play().catch(fail);
     });
-  });
+
+  if (staticUrl) {
+    return playUrl(staticUrl, ttsUrl);
+  }
+  return playUrl(ttsUrl, null);
 }
 
 interface SpeechRecognitionInstance {

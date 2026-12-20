@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Layers, Keyboard, BookMarked, BarChart3, Flame } from 'lucide-react';
+import { Layers, Keyboard, Grid3x3, BookMarked, BarChart3, Flame } from 'lucide-react';
 import rawVocab from './data/vocab.json';
-import { AppTab, CardProgress, Rating, UserStats, VocabWord } from './types';
+import rawCrosswords from './data/crosswords.json';
+import { AppTab, CardProgress, CrosswordProgress, CrosswordPuzzle, Rating, UserStats, VocabWord } from './types';
 import { buildStudyQueue, isDue, reviewCard } from './lib/srs';
-import { initTelegram, loadStorage, saveStorage } from './lib/telegram';
+import { initTelegram, loadChunkedStorage, loadStorage, saveChunkedStorage, saveStorage } from './lib/telegram';
+import { decodeCrosswords, decodeProgress, encodeCrosswords, encodeProgress } from './lib/compactStorage';
 import { FlashcardTrainer } from './components/FlashcardTrainer';
 import { SpellingTrainer } from './components/SpellingTrainer';
+import { CrosswordTrainer } from './components/CrosswordTrainer';
 import { DictionaryView } from './components/DictionaryView';
 import { StatsView } from './components/StatsView';
 
 const PROGRESS_KEY = 'greek_a2_progress_v1';
+const PROGRESS_COMPACT_KEY = 'gp2';
 const STATS_KEY = 'greek_a2_stats_v1';
 const CUSTOM_WORDS_KEY = 'greek_a2_custom_v1';
+const CROSSWORDS_KEY = 'greek_a2_crosswords_v1';
+const CROSSWORDS_COMPACT_KEY = 'gc2';
 
 const baseWords = rawVocab as VocabWord[];
+const crosswordPuzzles = rawCrosswords as CrosswordPuzzle[];
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -31,6 +38,7 @@ export function App() {
   const [progress, setProgress] = useState<Record<number, CardProgress>>({});
   const [stats, setStats] = useState<UserStats>(DEFAULT_STATS);
   const [customWords, setCustomWords] = useState<VocabWord[]>([]);
+  const [crosswordProgress, setCrosswordProgress] = useState<Record<string, CrosswordProgress>>({});
   const [sessionSeed, setSessionSeed] = useState(0);
   const [loaded, setLoaded] = useState(false);
 
@@ -39,15 +47,17 @@ export function App() {
   useEffect(() => {
     initTelegram();
     Promise.all([
-      loadStorage(PROGRESS_KEY),
+      loadChunkedStorage(PROGRESS_COMPACT_KEY, PROGRESS_KEY),
       loadStorage(STATS_KEY),
       loadStorage(CUSTOM_WORDS_KEY),
-    ]).then(([pRaw, sRaw, cRaw]) => {
+      loadChunkedStorage(CROSSWORDS_COMPACT_KEY, CROSSWORDS_KEY),
+    ]).then(([pRaw, sRaw, cRaw, cwRaw]) => {
       if (pRaw) {
-        try {
-          setProgress(JSON.parse(pRaw));
-        } catch {
-          // ignore
+        const decoded = decodeProgress(pRaw);
+        setProgress(decoded);
+        // Migrate legacy JSON to compact chunked format once
+        if (pRaw.trim().startsWith('{')) {
+          saveChunkedStorage(PROGRESS_COMPACT_KEY, encodeProgress(decoded));
         }
       }
       if (sRaw) {
@@ -66,6 +76,13 @@ export function App() {
           setCustomWords(JSON.parse(cRaw));
         } catch {
           // ignore
+        }
+      }
+      if (cwRaw) {
+        const decodedCw = decodeCrosswords(cwRaw, crosswordPuzzles);
+        setCrosswordProgress(decodedCw);
+        if (cwRaw.trim().startsWith('{')) {
+          saveChunkedStorage(CROSSWORDS_COMPACT_KEY, encodeCrosswords(decodedCw, crosswordPuzzles));
         }
       }
       setLoaded(true);
@@ -87,7 +104,7 @@ export function App() {
     const updatedCard = reviewCard(word.id, progress[word.id], rating);
     const nextProgress = { ...progress, [word.id]: updatedCard };
     setProgress(nextProgress);
-    saveStorage(PROGRESS_KEY, JSON.stringify(nextProgress));
+    saveChunkedStorage(PROGRESS_COMPACT_KEY, encodeProgress(nextProgress));
 
     const today = todayIso();
     const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
@@ -112,13 +129,13 @@ export function App() {
     const next = { ...progress };
     delete next[id];
     setProgress(next);
-    saveStorage(PROGRESS_KEY, JSON.stringify(next));
+    saveChunkedStorage(PROGRESS_COMPACT_KEY, encodeProgress(next));
   };
 
   const handleResetAll = () => {
     setProgress({});
     setStats(DEFAULT_STATS);
-    saveStorage(PROGRESS_KEY, JSON.stringify({}));
+    saveChunkedStorage(PROGRESS_COMPACT_KEY, '');
     saveStorage(STATS_KEY, JSON.stringify(DEFAULT_STATS));
     setSessionSeed((s) => s + 1);
   };
@@ -136,6 +153,14 @@ export function App() {
     setCustomWords(next);
     saveStorage(CUSTOM_WORDS_KEY, JSON.stringify(next));
     handleResetWord(id);
+  };
+
+  const handleUpdateCrossword = (puzzleId: string, nextPuzzleProgress: CrosswordProgress) => {
+    setCrosswordProgress((prev) => {
+      const next = { ...prev, [puzzleId]: nextPuzzleProgress };
+      saveChunkedStorage(CROSSWORDS_COMPACT_KEY, encodeCrosswords(next, crosswordPuzzles));
+      return next;
+    });
   };
 
   return (
@@ -169,6 +194,12 @@ export function App() {
             onRate={handleRate}
             onRestartSession={() => setSessionSeed((s) => s + 1)}
           />
+        ) : tab === 'crossword' ? (
+          <CrosswordTrainer
+            puzzles={crosswordPuzzles}
+            progressMap={crosswordProgress}
+            onUpdateProgress={handleUpdateCrossword}
+          />
         ) : tab === 'dict' ? (
           <DictionaryView
             words={words}
@@ -201,6 +232,13 @@ export function App() {
         >
           <Keyboard size={20} />
           Спеллинг
+        </button>
+        <button
+          className={`nav-btn ${tab === 'crossword' ? 'active' : ''}`}
+          onClick={() => setTab('crossword')}
+        >
+          <Grid3x3 size={20} />
+          Кроссворд
         </button>
         <button
           className={`nav-btn ${tab === 'dict' ? 'active' : ''}`}
